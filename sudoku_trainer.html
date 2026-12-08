@@ -13,7 +13,7 @@
 </style>
 </head>
 <body>
-<header><div><h1>Sudoku Trainer</h1><p>Pencil interaction prototype · v0.3</p></div><div class="header-actions"><button id="demoBtn">Practice boards</button><button id="freshBtn">Start over</button></div></header>
+<header><div><h1>Sudoku Trainer</h1><p>Pencil interaction prototype · v0.4</p></div><div class="header-actions"><button id="demoBtn">Practice boards</button><button id="freshBtn">Start over</button></div></header>
 <main id="layout"><div id="boardArea"><div id="board" role="grid" aria-label="Sudoku board"></div><div class="board-caption"><span id="selectionText">No cell selected</span><span id="progress"></span></div><div id="complete" hidden>Puzzle complete. All 81 cells are correct.</div><div id="status" role="status" aria-live="polite"></div></div>
 <aside class="panel" aria-label="Tools and tutor">
 <div class="section"><h2>TOOLS</h2><div class="modes" id="modes"><button data-mode="notes" aria-pressed="true"><span class="symbol">✎</span>Notes</button><button data-mode="value" aria-pressed="false"><span class="symbol">#</span>Value</button><button data-mode="select" aria-pressed="false"><span class="symbol">▧</span>Select</button><button data-mode="add" aria-pressed="false"><span class="symbol">＋</span>Add</button><button data-mode="erase" aria-pressed="false"><span class="symbol">−</span>Erase</button></div><p id="modeHelp"></p><div id="digitLabel" class="small" style="margin-top:9px">Number pad</div><div class="digits" id="digits"></div></div>
@@ -102,9 +102,25 @@ function findHint(v,e=eliminated){const m=v.map((x,i)=>logical(v,i,e));for(let i
  for(const u of units)for(let n=1;n<=9;n++){if(u.cells.some(i=>v[i]===n))continue;const cells=u.cells.filter(i=>m[i]&bit(n));if(cells.length===1){let i=cells[0];return {kind:'Hidden single',unit:`${u.type} ${u.k+1}`,pattern:[i],mask:bit(n),targets:[{i,mask:0}],placement:{i,n},explain:`${n} can appear in only ${name(i)} within this ${u.type}.`};}}
  for(const u of units)for(let a=0;a<9;a++){let i=u.cells[a],mask=m[i];if(pop(mask)!==2)continue;let pair=u.cells.filter(j=>m[j]===mask);if(pair.length!==2||pair[0]!==i)continue;let targets=u.cells.filter(j=>!pair.includes(j)&&(m[j]&mask)).map(j=>({i:j,mask:m[j]&mask}));if(targets.length)return {kind:'Naked pair',unit:`${u.type} ${u.k+1}`,pattern:pair,mask,targets,explain:`${pair.map(name).join(' and ')} must contain ${nums(mask).join(' and ')} in some order. Remove those digits from other cells in the ${u.type}.`};}
  for(const u of units)for(let a=1;a<=8;a++)for(let b=a+1;b<=9;b++){let mask=bit(a)|bit(b),ac=u.cells.filter(i=>m[i]&bit(a)),bc=u.cells.filter(i=>m[i]&bit(b));if(ac.length!==2||bc.length!==2||ac[0]!==bc[0]||ac[1]!==bc[1])continue;let targets=ac.filter(i=>m[i]&~mask).map(i=>({i,mask:m[i]&~mask}));if(targets.length)return {kind:'Hidden pair',unit:`${u.type} ${u.k+1}`,pattern:ac,mask,targets,explain:`${a} and ${b} can occur only in ${ac.map(name).join(' and ')} in this ${u.type}. Remove all other candidates from those two cells.`};}return null;}
-function nextHint(){lastTap=null;closePopover();if(!hint){if(values.every((v,i)=>v===SOLUTION[i])){say('This puzzle is complete. Choose another practice board.');return;}if(values.some((v,i)=>v&&v!==SOLUTION[i])){say('A placed value is incorrect. Check entries before requesting a logical hint.');return;}hint=findHint(values);if(!hint){say('No supported basic deduction found. The full inference engine is not part of this prototype.');return;}hintStage=1;}else hintStage=Math.min(3,hintStage+1);render();say('');}
+// Reconcile only independently proven pair deductions with the visible pencil marks.
+// Empty note sets are treated as unknown, not proof that the player removed everything.
+// Work on a copy: requesting a hint never changes the board or undo history.
+function findPracticeHint(v,e,playerNotes){
+ const working=e.slice();
+ while(true){
+  const h=findHint(v,working);
+  if(!h)return null;
+  if(h.placement)return {...h,priorEliminations:working};
+  const remaining=h.targets.map(t=>({i:t.i,mask:playerNotes[t.i]?t.mask&playerNotes[t.i]:t.mask})).filter(t=>t.mask);
+  if(remaining.length)return {...h,targets:remaining,verifiedTargets:h.targets,priorEliminations:working};
+  // Every target is already reduced in the displayed notes. Record only the
+  // eliminations justified by the independent solver, never arbitrary missing notes.
+  for(const t of h.targets)working[t.i]|=t.mask;
+ }
+}
+function nextHint(){lastTap=null;closePopover();if(!hint){if(values.every((v,i)=>v===SOLUTION[i])){say('This puzzle is complete. Choose another practice board.');return;}if(values.some((v,i)=>v&&v!==SOLUTION[i])){say('A placed value is incorrect. Check entries before requesting a logical hint.');return;}hint=findPracticeHint(values,eliminated,notes);if(!hint){say('No supported basic deduction found. The full inference engine is not part of this prototype.');return;}hintStage=1;}else hintStage=Math.min(3,hintStage+1);render();say('');}
 function renderHint(){let text=$('hintText');$('applyHintBtn').hidden=!(hint&&hintStage>=3);$('dismissHintBtn').hidden=!hint;$('hintBtn').textContent=hint?hintStage===3?'Explanation shown':'Next hint':'Hint';$('hintBtn').disabled=!!hint&&hintStage===3;if(!hint){text.textContent='Request a hint to see a basic logical pattern on the board. This is a limited preview, not the full tutor.';return;}text.textContent=hintStage===1?`Look for a ${hint.kind.toLowerCase()} in ${hint.unit}.`:hintStage===2?`Examine ${hint.pattern.map(name).join(' and ')}. Focus on ${nums(hint.mask).join(' and ')}.`:hint.explain;}
-$('hintBtn').onclick=nextHint;$('dismissHintBtn').onclick=()=>{resetHint();render();};$('applyHintBtn').onclick=()=>{if(!hint)return;const h=hint;mutate(()=>{if(h.placement)setValue(h.placement.i,h.placement.n);else for(const t of h.targets){eliminated[t.i]|=t.mask;notes[t.i]&=~t.mask;}},h.placement?'Applied placement.':'Recorded the logical elimination and removed the indicated notes (where present).');resetHint();render();};
+$('hintBtn').onclick=nextHint;$('dismissHintBtn').onclick=()=>{resetHint();render();};$('applyHintBtn').onclick=()=>{if(!hint)return;const h=hint;mutate(()=>{if(h.priorEliminations)for(let i=0;i<81;i++)eliminated[i]|=h.priorEliminations[i];if(h.placement)setValue(h.placement.i,h.placement.n);else for(const t of (h.verifiedTargets||h.targets)){eliminated[t.i]|=t.mask;notes[t.i]&=~t.mask;}},h.placement?'Applied placement.':'Recorded the logical elimination and removed the indicated notes (where present).');resetHint();render();};
 load();render();say(storageAvailable?'Ready. Tap a note position with your Pencil.':'Ready. Browser storage unavailable; edits may not survive closing the page.');
 </script>
 </body>
