@@ -17,7 +17,7 @@
 </style>
 </head>
 <body>
-<header><div><h1>Sudoku Trainer</h1><p>Pencil interaction prototype · v0.7</p></div><div class="header-actions"><button id="demoBtn">Practice boards</button><button id="freshBtn">Start over</button></div></header>
+<header><div><h1>Sudoku Trainer</h1><p>Pencil interaction prototype · v0.8</p></div><div class="header-actions"><button id="demoBtn">Practice boards</button><button id="freshBtn">Start over</button></div></header>
 <main id="layout"><div id="boardArea"><div id="board" role="grid" aria-label="Sudoku board"></div><div class="board-caption"><span id="selectionText">No cell selected</span><span id="progress"></span></div><div id="complete" hidden>Puzzle complete. All 81 cells are correct.</div><div id="status" role="status" aria-live="polite"></div></div>
 <aside class="panel" aria-label="Tools and tutor">
 <div class="section"><h2>TOOLS</h2><div class="modes" id="modes"><button data-mode="notes" aria-pressed="true"><span class="symbol">✎</span>Notes</button><button data-mode="value" aria-pressed="false"><span class="symbol">#</span>Value</button><button data-mode="select" aria-pressed="false"><span class="symbol">▧</span>Select</button><button data-mode="add" aria-pressed="false"><span class="symbol">＋</span>Add</button><button data-mode="erase" aria-pressed="false"><span class="symbol">−</span>Erase</button></div><p id="modeHelp"></p><div id="digitLabel" class="small" style="margin-top:9px">Number pad</div><div class="digits" id="digits"></div></div>
@@ -26,7 +26,7 @@
 <div class="section"><h2>ASSISTANCE</h2><div class="settings"><label><input type="checkbox" data-setting="conflicts">Highlight conflicting values</label><label><input type="checkbox" data-setting="checkValues">Check values against solution</label><label><input type="checkbox" data-setting="checkNotes">Highlight invalid notes</label><label><input type="checkbox" data-setting="autoClean">Remove invalid peer notes on entry</label><label><input type="checkbox" data-setting="match">Highlight matching numbers</label><label><input type="checkbox" data-setting="grid">Show nine-position guide</label><label><input type="checkbox" data-setting="left">Tools on left (landscape)</label></div></div>
 <div class="section"><h2>PLAY SPEED</h2><div class="settings"><label><input type="checkbox" data-setting="quickEntry">Double-tap an existing note to enter its value</label></div><p class="hinttext">When enabled, double-tap a visible candidate to commit it directly. Double-tap an empty note position or use Value mode for the palette. Single taps are deferred by 150 ms to distinguish them from double-taps.</p></div>
 <div class="section"><details><summary>How to use the Pencil</summary><p><b>Notes:</b> tap a mini-position to toggle its digit. Double-tap the same spot to open the value palette. With quick entry enabled, double-tapping an existing note instead enters that digit as the cell value. A single tap is applied after a short double-tap window; tapping another note applies the first tap immediately. Hold for a cell menu. In Value mode, a single tap opens the palette. Select mode lets you tap or sweep across cells; the number pad then adds notes to the selection. Add and Erase modes apply the chosen digits to every cell you touch or sweep. One sweep is one undo. Use Undo to recover any edit.</p><p>Generate all notes replaces existing notes with candidates remaining after verified tutor deductions. Clearing a value does not restore previously removed notes; use Undo if needed. Red notes conflict with a placed value, not necessarily with advanced deductions. Original clues are protected.</p><p>Practice boards offers 37 puzzles including the original photographed board; Start over returns the current board to its original clues. Progress is saved locally when the browser permits it.</p></details></div>
-<div class="section"><details id="inputDiagnostics"><summary>Pencil input diagnostics</summary><p class="small">Open this panel before testing a gesture. The last 50 input events are recorded locally here; nothing is transmitted. If a gesture fails, copy the trace and share it for debugging.</p><div class="row"><button id="clearTraceBtn">Clear trace</button><button id="copyTraceBtn">Copy trace</button></div><textarea id="inputTrace" readonly rows="9" aria-label="Pencil input trace" style="box-sizing:border-box;width:100%;margin-top:8px;font:11px monospace;white-space:pre;overflow:auto;resize:vertical"></textarea></details></div></aside></main>
+<div class="section"><details id="inputDiagnostics"><summary>Pencil input diagnostics</summary><p class="small">Open this panel before testing a gesture. The last 160 raw pointer/touch and gesture events are recorded locally here; nothing is transmitted. If a gesture fails, copy the trace and share it for debugging.</p><div class="row"><button id="clearTraceBtn">Clear trace</button><button id="copyTraceBtn">Copy trace</button></div><textarea id="inputTrace" readonly rows="9" aria-label="Pencil input trace" style="box-sizing:border-box;width:100%;margin-top:8px;font:11px monospace;white-space:pre;overflow:auto;resize:vertical"></textarea></details></div></aside></main>
 <dialog id="puzzleDialog" aria-labelledby="puzzleTitle"><form method="dialog"><div class="dialog-head"><h2 id="puzzleTitle">Practice boards</h2><button value="cancel" aria-label="Close">×</button></div></form><p class="small">Choose a board or find a new one. Your progress is saved separately for each puzzle.</p><label for="levelSelect">Practice type</label><select id="levelSelect"><option value="singles">Beginner — singles</option><option value="naked">Intermediate — naked pairs</option><option value="hidden">Intermediate+ — hidden pairs</option><option value="original">Original photo puzzle</option></select><label for="boardSelect">Board</label><select id="boardSelect"></select><label class="prefill"><input type="checkbox" id="prefillNotes" checked> Generate notes on new boards</label><div class="row"><button id="openPuzzleBtn" class="primary">Open board</button><button id="randomPuzzleBtn">Random new board</button></div><p id="puzzleInfo" class="small" aria-live="polite"></p></dialog><div id="popover" hidden role="dialog" aria-label="Cell actions"><div id="popoverTitle"></div><div id="popoverBody"></div></div>
 <script>
 'use strict';
@@ -93,9 +93,10 @@ const traceLines=[];
 function traceInput(message,e){
  if(!$('inputDiagnostics').open)return;
  const target=e?.target, label=target?.id||target?.className?.toString().split(' ')[0]||target?.nodeName||'';
- const extra=e?` ${e.pointerType||'-'} #${e.pointerId??'-'} ${label} ${Math.round(e.clientX||0)},${Math.round(e.clientY||0)} b=${e.button??'-'}`:'';
+ const touches=e?.changedTouches?Array.from(e.changedTouches).map(t=>`#${t.identifier}:${t.touchType||'?'}@${Math.round(t.clientX)},${Math.round(t.clientY)}`).join(','):'';
+ const extra=e?` ${e.pointerType||'-'} #${e.pointerId??'-'} ${label} ${Math.round(e.clientX||0)},${Math.round(e.clientY||0)} b=${e.button??'-'} ts=${Number(e.timeStamp).toFixed(1)} ${e.cancelable?'cancelable':''} ${e.defaultPrevented?'prevented':''}${touches?' touches='+touches:''}`:'';
  traceLines.push(`${performance.now().toFixed(1)} ${message}${extra}`);
- if(traceLines.length>50)traceLines.shift();
+ if(traceLines.length>160)traceLines.shift();
  const area=$('inputTrace');area.value=traceLines.join('\n');area.scrollTop=area.scrollHeight;
 }
 $('clearTraceBtn').onclick=()=>{traceLines.length=0;$('inputTrace').value='';};
@@ -106,6 +107,20 @@ function flushPendingTap(){const tap=takePendingTap();if(!tap||puzzleId!==tap.pu
 function queueNoteTap(i,n,x,y){const tap={i,n,x,y,t:performance.now(),puzzleId,hadNote:!!(notes[i]&bit(n)),timer:null};lastTap=tap;traceInput(`queued ${name(i)}:${n} had=${tap.hadNote}`);tap.timer=setTimeout(()=>{if(lastTap===tap)flushPendingTap();},DOUBLE_TAP_MS);render();}
 function matchesPending(h,e){return !!(lastTap&&h&&lastTap.puzzleId===puzzleId&&mode==='notes'&&lastTap.i===h.i&&lastTap.n===h.n&&performance.now()-lastTap.t<=DOUBLE_TAP_MS&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<=26);}
 function cancelGesture(rollback=true){if(!gesture)return;clearTimeout(gesture.timer);if(rollback&&gesture.sweeping&&gesture.before){restore(gesture.before);selection=new Set(gesture.sel);active=gesture.active;highlightDigit=gesture.digit;}let id=gesture.id,second=gesture.second;gesture=null;try{if(board.hasPointerCapture(id))board.releasePointerCapture(id);}catch{}if(second&&lastTap===second)flushPendingTap();render();}
+// Capture raw contact events before the gesture handler can filter or retarget them.
+// Keep diagnostics observational: touch events do not perform game actions.
+for(const type of ['pointerdown','pointerup','pointercancel','gotpointercapture','lostpointercapture','touchstart','touchend','touchcancel','click','dblclick','gesturestart','gestureend']){
+ document.addEventListener(type,e=>traceInput('raw '+type,e),{capture:true,passive:true});
+}
+// Safari/iPadOS Scribble can consume rapid Pencil recontacts. Explicitly claim
+// native touch handling on the board only, not on controls or page scrolling.
+// Pointer events remain the sole source of game actions to avoid double edits.
+for(const type of ['touchstart','touchmove','touchend']){
+ board.addEventListener(type,e=>{
+  if(e.cancelable)e.preventDefault();
+  if(type!=='touchmove')traceInput('board '+type+' guard',e);
+ },{capture:true,passive:false});
+}
 board.addEventListener('pointerdown',e=>{
  traceInput('down',e);
  if(e.pointerType==='touch'&&gesture?.type==='pen'){traceInput('ignored touch during pen',e);return;}
